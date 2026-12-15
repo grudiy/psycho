@@ -16,7 +16,7 @@ createApp({
         return {
             cases: [], activeCase: null, activeSession: null, sessions: [], loading: true, routeLoading: false, creatingSession: false, knownLabels: [],
             search: '', tagFilter: '', fromDate: '', toDate: '',
-            dialog: null, saving: false, error: '', deleteCaseError: '', deleteCaseConfirmation: '', editingCaseName: false, editingCaseIntro: false,
+            dialog: null, saving: false, error: '', deleteCaseError: '', deleteCaseConfirmation: '', editingCaseName: false, editingCaseIntro: false, summaryCopyFeedback: '',
             attachmentPreviews: [],
             activeAttachmentPreview: null,
             attachmentZoom: 1,
@@ -27,6 +27,12 @@ createApp({
         };
     },
     computed: {
+        activeCases() {
+            return this.cases.filter((clientCase) => !clientCase.is_archived);
+        },
+        archivedCases() {
+            return this.cases.filter((clientCase) => clientCase.is_archived);
+        },
         timeline() {
             return this.sessions.filter((session) => {
                 const matchesTag = !this.tagFilter || (session.tags || []).some((tag) => tag.toLowerCase().includes(this.tagFilter.replace(/^#/, '').toLowerCase()));
@@ -154,6 +160,41 @@ createApp({
             } finally {
                 this.saving = false;
             }
+        },
+        async toggleCaseArchive() {
+            this.saving = true;
+            this.error = '';
+
+            try {
+                await this.api(`/api/cases/${encodeURIComponent(this.activeCase.id)}`, {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        nickname: this.caseForm.nickname,
+                        gender: this.caseForm.gender || null,
+                        birth_year: this.caseForm.birth_year || null,
+                        intro: this.caseForm.intro || '',
+                        is_archived: !this.activeCase.is_archived,
+                    }),
+                });
+                await this.loadCases();
+                await this.navigate('/', true);
+            } catch (error) {
+                this.error = error.message;
+            } finally {
+                this.saving = false;
+            }
+        },
+        async copySessionSummary() {
+            try {
+                await navigator.clipboard.writeText(this.activeSession.summary || '');
+                this.summaryCopyFeedback = 'Copied';
+            } catch {
+                this.summaryCopyFeedback = 'Copy failed';
+            }
+
+            window.setTimeout(() => {
+                this.summaryCopyFeedback = '';
+            }, 1800);
         },
         startEditingCaseName() {
             this.editingCaseName = true;
@@ -412,10 +453,11 @@ createApp({
           <div class="sidebar-label">Your cases <span style="float:right">{{ cases.length }}</span></div>
           <div class="search"><span>⌕</span><input v-model="search" @input="loadCases" placeholder="Search cases…"></div>
           <nav class="case-nav">
-            <button v-for="item in cases" :key="item.id" class="case-link" :class="{active: activeCase?.id === item.id}" @click="openCase(item)">
+            <button v-for="item in activeCases" :key="item.id" class="case-link" :class="{active: activeCase?.id === item.id}" @click="openCase(item)">
               <span class="case-avatar">{{ item.nickname.slice(0,1).toUpperCase() }}</span><span class="case-link-copy"><span class="case-link-title">{{ item.nickname }}</span> <span class="case-link-meta"><span class="case-session-count">{{ item.sessions_count }} sessions<span v-if="item.sessions_max_session_date" class="case-session-tooltip" role="tooltip">Latest activity: {{ formatLatestActivity(item.sessions_max_session_date) }}</span></span></span></span>
             </button>
           </nav>
+          <div v-if="archivedCases.length" class="archived-sidebar-list"><div class="sidebar-label archived-sidebar-label">Archived</div><nav><button v-for="item in archivedCases" :key="item.id" class="case-link archived-case-link" :class="{active: activeCase?.id === item.id}" @click="openCase(item)"><span class="case-avatar">{{ item.nickname.slice(0,1).toUpperCase() }}</span><span class="case-link-copy"><span class="case-link-title">{{ item.nickname }}</span> <span class="case-link-meta">{{ item.sessions_count }} sessions</span></span></button></nav></div>
           <button class="new-case" @click="newCase">＋ &nbsp;New case</button>
           <div class="sidebar-foot">Keep only what helps you remember the work. Use coded names and avoid unnecessary personal details.</div>
         </aside>
@@ -424,11 +466,14 @@ createApp({
           <section v-if="routeLoading" class="content"><div class="blank">Loading case…</div></section>
           <section v-else-if="!activeCase" class="content">
             <div class="page-head"><div><div class="eyebrow">Workspace</div><h1 class="page-title">Your cases</h1><p class="page-subtitle">Private notes to support thoughtful work with every story.</p></div><button class="button button-primary" @click="newCase">＋ Create case</button></div>
-            <div class="metrics"><div class="metric"><div class="metric-label">Active cases</div><div class="metric-value">{{ cases.length }}</div></div><div class="metric"><div class="metric-label">Sessions logged</div><div class="metric-value">{{ cases.reduce((sum, item) => sum + item.sessions_count, 0) }}</div></div><div class="metric"><div class="metric-label">Cases with sessions</div><div class="metric-value">{{ cases.filter((item) => item.sessions_count > 0).length }}</div></div></div>
-            <div class="section-head"><div class="section-title">All cases</div><div class="section-note">Select a card to open its history</div></div>
+            <div class="metrics"><div class="metric"><div class="metric-label">Active cases</div><div class="metric-value">{{ activeCases.length }}</div></div><div class="metric"><div class="metric-label">Sessions logged</div><div class="metric-value">{{ cases.reduce((sum, item) => sum + item.sessions_count, 0) }}</div></div><div class="metric"><div class="metric-label">Cases with sessions</div><div class="metric-value">{{ cases.filter((item) => item.sessions_count > 0).length }}</div></div></div>
+            <div class="section-head"><div class="section-title">Active cases</div><div class="section-note">Select a card to open its history</div></div>
             <div v-if="loading" class="blank">Loading cases…</div>
-            <div v-else-if="cases.length" class="case-grid"><article v-for="item in cases" :key="item.id" class="case-card" @click="openCase(item)"><div class="card-top"><div class="case-avatar">{{ item.nickname.slice(0,1).toUpperCase() }}</div><div><div class="card-title">{{ item.nickname }}</div><div class="card-meta">{{ [displayGender(item.gender), item.birth_year].filter(Boolean).join(' · ') || 'Coded profile' }}</div></div></div><p class="card-intro">{{ item.intro || 'No introduction added yet.' }}</p><div class="card-foot"><span>◷ &nbsp;{{ item.sessions_count }} sessions</span><span style="margin-left:auto">Open →</span></div></article></div>
-            <div v-else class="blank"><div class="blank-mark">✳</div><div class="blank-title">Nothing here yet</div><p>Create your first case to keep sessions and notes together.</p><button class="button button-primary" @click="newCase">Create first case</button></div>
+            <template v-else>
+              <div v-if="activeCases.length" class="case-grid"><article v-for="item in activeCases" :key="item.id" class="case-card" @click="openCase(item)"><div class="card-top"><div class="case-avatar">{{ item.nickname.slice(0,1).toUpperCase() }}</div><div><div class="card-title">{{ item.nickname }}</div><div class="card-meta">{{ [displayGender(item.gender), item.birth_year].filter(Boolean).join(' · ') || 'Coded profile' }}</div></div></div><p class="card-intro">{{ item.intro || 'No introduction added yet.' }}</p><div class="card-foot"><span>◷ &nbsp;{{ item.sessions_count }} sessions</span><span style="margin-left:auto">Open →</span></div></article></div>
+              <section v-if="archivedCases.length" class="archived-case-section"><div class="section-head"><div><div class="section-title">Archived cases</div><div class="section-note">Kept separate from active work</div></div></div><div class="case-grid"><article v-for="item in archivedCases" :key="item.id" class="case-card archived-case-card" @click="openCase(item)"><div class="card-top"><div class="case-avatar">{{ item.nickname.slice(0,1).toUpperCase() }}</div><div><div class="card-title-row"><div class="card-title">{{ item.nickname }}</div><span class="archived-badge">Archived</span></div><div class="card-meta">{{ [displayGender(item.gender), item.birth_year].filter(Boolean).join(' · ') || 'Coded profile' }}</div></div></div><p class="card-intro">{{ item.intro || 'No introduction added yet.' }}</p><div class="card-foot"><span>◷ &nbsp;{{ item.sessions_count }} sessions</span><span style="margin-left:auto">Open →</span></div></article></div></section>
+              <div v-if="!cases.length" class="blank"><div class="blank-mark">✳</div><div class="blank-title">Nothing here yet</div><p>Create your first case to keep sessions and notes together.</p><button class="button button-primary" @click="newCase">Create first case</button></div>
+            </template>
           </section>
           <section v-else-if="creatingSession" class="content">
             <div class="page-head"><div><div class="eyebrow">{{ activeCase.nickname }}</div><h1 class="page-title">New session</h1><p class="page-subtitle">The session date and time are generated automatically in your current timezone.</p></div><button class="button button-plain" @click="navigate('/case/' + activeCase.id)">← Back to case</button></div>
@@ -443,12 +488,12 @@ createApp({
           </section>
           <section v-else-if="activeSession" class="content">
             <div class="page-head"><div><div class="eyebrow">{{ activeCase.nickname }}</div><h1 class="page-title">Session</h1><p class="page-subtitle">{{ formatDateTime(activeSession.session_date) }} <span>· {{ activeSession.id }}</span></p></div><div class="page-actions"><button class="button button-soft" @click="editSession">Edit session</button><button class="button button-danger" @click="dialog='deleteSession'; error=''">Delete session</button><button class="button button-plain" @click="navigate('/case/' + activeCase.id)">← Back to case</button></div></div>
-            <div class="detail-grid session-detail-grid"><article class="detail-card"><div class="section-title">Discussion and conclusions</div><div class="preview-copy">{{ activeSession.summary || 'No notes added.' }}</div></article><article class="detail-card"><div class="section-title">Action plan</div><div class="preview-copy">{{ activeSession.action_plan || 'No actions added.' }}</div></article></div>
+            <div class="detail-grid session-detail-grid"><article class="detail-card"><div class="session-detail-heading"><div class="section-title">Discussion and conclusions</div><button type="button" class="button button-soft session-copy-button" @click="copySessionSummary">{{ summaryCopyFeedback || 'Copy' }}</button></div><div class="preview-copy">{{ activeSession.summary || 'No notes added.' }}</div></article><article class="detail-card"><div class="section-title">Action plan</div><div class="preview-copy">{{ activeSession.action_plan || 'No actions added.' }}</div></article></div>
             <div v-if="activeSession.tags?.length" class="tag-list"><span v-for="tag in activeSession.tags" :key="tag" class="tag" :style="labelStyle(tag)">#{{ tag }}</span></div>
             <section class="session-attachments" v-if="activeSession.attachments?.length"><div class="section-head"><div class="section-title">Attachments</div></div><div class="session-attachment-grid"><button v-for="file in activeSession.attachments" :key="file.id" type="button" class="session-attachment-preview" @click="openAttachmentPreview({url: '/api/session-attachments/' + encodeURIComponent(String(file.id).trim()), name: file.name})" :aria-label="'Open ' + file.name"><img :src="'/api/session-attachments/' + encodeURIComponent(String(file.id).trim())" :alt="file.name"><span>{{ file.name }}</span></button></div></section>
           </section>
           <section v-else class="content">
-            <div class="case-banner"><div class="banner-row"><div class="banner-title"><div class="case-avatar">{{ activeCase.nickname.slice(0,1).toUpperCase() }}</div><div><button v-if="!editingCaseName" type="button" class="case-title-button" @click="startEditingCaseName"><h1>{{ activeCase.nickname }}</h1></button><input v-else ref="caseNameInput" v-model="caseForm.nickname" class="case-name-input" required maxlength="80" @blur="finishEditingCaseName" @keydown="handleCaseNameKeydown"><p>Case ID {{ activeCase.id }}</p></div></div><div class="case-profile-fields"><label>Gender<select v-model="caseForm.gender" @change="saveCaseField"><option value="">Unspecified</option><option>Female</option><option>Male</option><option>Other</option></select></label><label>Year of birth<input v-model="caseForm.birth_year" type="number" min="1900" :max="new Date().getFullYear()" @blur="saveCaseField" placeholder="Not specified"></label></div><div class="page-actions"><button class="button button-primary" @click="newSession">＋ Add session</button></div></div><div class="case-banner-stats"><div><span>Sessions</span><strong>{{ sessions.length }}</strong></div><div><span>Latest activity</span><strong>{{ formatLatestActivity(timeline[0]?.date) }}</strong></div></div><div class="case-intro-row"><button v-if="!editingCaseIntro" type="button" class="case-intro-display" :class="{empty: !caseForm.intro}" title="Click to edit" @click="startEditingCaseIntro"><span class="case-intro-text">{{ caseForm.intro || '＋ Add short introduction' }}</span><span class="case-intro-edit-hint" aria-hidden="true">✎ Edit</span></button><textarea v-else id="case-intro" ref="caseIntroInput" v-model="caseForm.intro" class="case-intro-input" maxlength="500" @blur="finishEditingCaseIntro" @keydown="handleCaseIntroKeydown" placeholder="Add a short introduction…"></textarea><span v-if="saving" class="section-note">Saving…</span></div><div v-if="error" class="error">{{ error }}</div></div>
+            <div class="case-banner"><div class="banner-row"><div class="banner-title"><div class="case-avatar">{{ activeCase.nickname.slice(0,1).toUpperCase() }}</div><div><button v-if="!editingCaseName" type="button" class="case-title-button" @click="startEditingCaseName"><h1>{{ activeCase.nickname }}</h1></button><input v-else ref="caseNameInput" v-model="caseForm.nickname" class="case-name-input" required maxlength="80" @blur="finishEditingCaseName" @keydown="handleCaseNameKeydown"><p>Case ID {{ activeCase.id }} <span v-if="activeCase.is_archived" class="case-archived-badge">Archived</span></p></div></div><div class="case-profile-fields"><label>Gender<select v-model="caseForm.gender" @change="saveCaseField"><option value="">Unspecified</option><option>Female</option><option>Male</option><option>Other</option></select></label><label>Year of birth<input v-model="caseForm.birth_year" type="number" min="1900" :max="new Date().getFullYear()" @blur="saveCaseField" placeholder="Not specified"></label></div><div class="page-actions"><button type="button" class="button button-archive" :disabled="saving" @click="toggleCaseArchive">{{ activeCase.is_archived ? 'Restore case' : 'Archive case' }}</button><button class="button button-primary" @click="newSession">＋ Add session</button></div></div><div class="case-banner-stats"><div><span>Sessions</span><strong>{{ sessions.length }}</strong></div><div><span>Latest activity</span><strong>{{ formatLatestActivity(timeline[0]?.date) }}</strong></div></div><div class="case-intro-row"><button v-if="!editingCaseIntro" type="button" class="case-intro-display" :class="{empty: !caseForm.intro}" title="Click to edit" @click="startEditingCaseIntro"><span class="case-intro-text">{{ caseForm.intro || '＋ Add short introduction' }}</span><span class="case-intro-edit-hint" aria-hidden="true">✎ Edit</span></button><textarea v-else id="case-intro" ref="caseIntroInput" v-model="caseForm.intro" class="case-intro-input" maxlength="500" @blur="finishEditingCaseIntro" @keydown="handleCaseIntroKeydown" placeholder="Add a short introduction…"></textarea><span v-if="saving" class="section-note">Saving…</span></div><div v-if="error" class="error">{{ error }}</div></div>
             <div class="section-head session-list-head"><div><div class="section-title">Sessions</div><div class="section-note" style="margin-top:4px">Sessions, labels, and dates</div></div><button class="button button-soft" @click="newSession">＋ Add session</button></div>
             <div class="filters session-list-filters"><div class="filter-search"><input v-model="tagFilter" placeholder="⌕ Filter by label, e.g. #dream"></div><label>From <input v-model="fromDate" type="date"></label><label>To <input v-model="toDate" type="date"></label></div>
             <div v-if="timeline.length" class="timeline"><div v-for="item in timeline" :key="item.id" class="timeline-item"><span class="timeline-dot"></span><article class="timeline-card" @click="openSession(item)"><div class="timeline-header"><span class="timeline-date">{{ formatDateTime(item.date) }}</span></div><p class="timeline-text">{{ item.summary || 'No session notes added yet.' }}</p><div v-if="item.tags?.length" class="tag-list"><span v-for="tag in item.tags" :key="tag" class="tag" :style="labelStyle(tag)">#{{ tag }}</span></div><div v-if="item.attachments?.length" class="timeline-attachments"><button v-for="file in item.attachments" :key="file.id" type="button" class="timeline-attachment-preview" @click.stop="openAttachmentPreview({url: '/api/session-attachments/' + encodeURIComponent(String(file.id).trim()), name: file.name})" :aria-label="'Open ' + file.name"><img :src="'/api/session-attachments/' + encodeURIComponent(String(file.id).trim())" :alt="file.name"></button></div></article></div></div>

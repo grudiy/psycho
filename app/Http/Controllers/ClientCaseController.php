@@ -53,6 +53,7 @@ class ClientCaseController extends Controller
             'gender' => ['nullable', 'string', 'max:40'],
             'birth_year' => ['nullable', 'integer', 'min:1900', 'max:'.now()->year],
             'intro' => ['nullable', 'string', 'max:500'],
+            'is_archived' => ['sometimes', 'boolean'],
         ]);
 
         $clientCase->update($data);

@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['id', 'nickname', 'gender', 'birth_year', 'intro'])]
+#[Fillable(['id', 'nickname', 'gender', 'birth_year', 'intro', 'is_archived'])]
 class ClientCase extends Model
 {
     /** @use HasFactory<ClientCaseFactory> */
@@ -20,7 +20,7 @@ class ClientCase extends Model
 
     protected function casts(): array
     {
-        return ['birth_year' => 'integer'];
+        return ['birth_year' => 'integer', 'is_archived' => 'boolean'];
     }
 
     public function sessions(): HasMany

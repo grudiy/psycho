@@ -48,3 +48,13 @@
 .brand-home{width:100%;border:0;background:transparent;color:inherit;text-align:left;text-decoration:none;cursor:pointer}.brand-home:hover .brand-mark{background:#d5e5d8}.brand-home:hover .brand-name{color:#274b3b}
 
 .brand-mark{width:44px;height:44px;overflow:visible;background:transparent}.brand-logo{display:block;width:44px;height:44px;object-fit:contain}
+
+.session-detail-grid{grid-template-columns:minmax(0,860px);gap:14px}.session-detail-grid .detail-card{padding:24px;min-height:0}.session-detail-grid .detail-card:first-child{min-height:300px}.session-detail-grid .preview-copy{font-size:15px;line-height:1.75;margin-top:16px}
+@media(max-width:650px){.session-detail-grid{grid-template-columns:minmax(0,1fr)}.session-detail-grid .detail-card{padding:18px}.session-detail-grid .detail-card:first-child{min-height:240px}.session-detail-grid .preview-copy{font-size:14px}}
+
+.session-detail-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.session-copy-button{padding:6px 10px;font-size:11px}
+
+.case-nav{flex:0 1 auto}
+.new-case{margin-top:18px}
+
+.archived-case-section{margin-top:34px;padding-top:4px}.archived-case-card{background:#fff8f3;border-color:#efd9cb}.archived-case-card:hover{border-color:#dfb9a4;box-shadow:0 8px 22px #9a553210}.archived-case-card .case-avatar{background:#f4dfd2;color:#9c654d}.card-title-row{display:flex;align-items:center;gap:8px}.archived-badge,.case-archived-badge{display:inline-flex;align-items:center;border-radius:20px;padding:3px 8px;background:#f7e1d5;color:#9a5a3d;font-size:9px;font-weight:700}.case-archived-badge{margin-left:6px;vertical-align:middle}.archived-sidebar-list{margin-top:14px;border-top:1px solid #eadfd9;padding-top:4px}.archived-sidebar-label{color:#a5755e}.archived-case-link{background:#fbf0e9;color:#855e4d}.archived-case-link:hover,.archived-case-link.active{background:#f4e2d6;color:#784c39}.archived-case-link .case-avatar{background:#f0d9cb;color:#946149}.button-archive{background:#f7e8de;color:#935b42}.button-archive:hover{background:#efd6c6;color:#79452f}.button-archive:disabled{opacity:.6;cursor:wait}
