@@ -14,6 +14,6 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // This application has no user accounts in its first version.
+        $this->call(LabelSeeder::class);
     }
 }

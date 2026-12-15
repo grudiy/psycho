@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ClientCaseController;
+use App\Http\Controllers\LabelController;
 use App\Http\Controllers\SessionAttachmentController;
 use App\Http\Controllers\TherapySessionController;
 use Illuminate\Support\Facades\Route;
@@ -18,6 +19,9 @@ Route::middleware('http.basic')->group(function (): void {
         Route::get('/cases/{clientCase}', [ClientCaseController::class, 'show']);
         Route::put('/cases/{clientCase}', [ClientCaseController::class, 'update']);
         Route::delete('/cases/{clientCase}', [ClientCaseController::class, 'destroy']);
+        Route::get('/labels', [LabelController::class, 'index']);
+        Route::post('/labels', [LabelController::class, 'store']);
+        Route::put('/labels/{label}', [LabelController::class, 'update']);
         Route::get('/tags', [TherapySessionController::class, 'labels']);
         Route::post('/cases/{clientCase}/sessions', [TherapySessionController::class, 'store']);
         Route::put('/cases/{clientCase}/sessions/{therapySession}', [TherapySessionController::class, 'update']);

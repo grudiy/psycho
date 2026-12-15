@@ -1,15 +1,29 @@
 import { createApp } from 'vue/dist/vue.esm-bundler.js';
 import '../css/app.css';
 
+const LABEL_COLORS = [
+    { name: 'Green', value: '#216e4e' },
+    { name: 'Yellow', value: '#7f5f01' },
+    { name: 'Orange', value: '#a54800' },
+    { name: 'Red', value: '#ae2e24' },
+    { name: 'Purple', value: '#803fa5' },
+    { name: 'Blue', value: '#0055cc' },
+    { name: 'Teal', value: '#206a83' },
+];
+
 createApp({
     data() {
         return {
-            cases: [], activeCase: null, activeSession: null, sessions: [], loading: true, routeLoading: false, creatingSession: false, knownTags: [],
+            cases: [], activeCase: null, activeSession: null, sessions: [], loading: true, routeLoading: false, creatingSession: false, knownLabels: [],
             search: '', tagFilter: '', fromDate: '', toDate: '',
             dialog: null, saving: false, error: '', deleteCaseError: '', deleteCaseConfirmation: '',
+            attachmentPreviews: [],
+            activeAttachmentPreview: null,
+            attachmentZoom: 1,
+            labelPalette: LABEL_COLORS, labelSearch: '', labelModalOpen: false, labelEditorOpen: false, labelEditingId: null, labelSaving: false, labelError: '',
+            labelForm: { name: '', color: LABEL_COLORS[0].value },
             caseForm: { nickname: '', gender: '', birth_year: '', intro: '' },
-            sessionForm: { session_date: new Date().toISOString().slice(0, 10), summary: '', action_plan: '', tags: [], tagInput: '', attachments: [] },
-            showTagSuggestions: false,
+            sessionForm: { session_date: new Date().toISOString().slice(0, 10), summary: '', action_plan: '', tags: [], attachments: [] },
         };
     },
     computed: {
@@ -19,17 +33,20 @@ createApp({
                 return matchesTag && (!this.fromDate || session.session_date >= this.fromDate) && (!this.toDate || session.session_date <= this.toDate);
             }).map((session) => ({ ...session, kind: 'session', date: session.session_date })).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
         },
-        availableTags() {
-            return this.knownTags;
-        },
-        filteredTags() {
-            const query = this.sessionForm.tagInput.replace(/^#/, '').trim().toLowerCase();
-            return this.availableTags.filter((tag) => tag.toLowerCase().includes(query) && !this.sessionForm.tags.includes(tag));
+        filteredLabels() {
+            const query = this.labelSearch.trim().toLowerCase();
+
+            return this.knownLabels.filter((label) => label.name.toLowerCase().includes(query));
         },
     },
     async mounted() {
         window.addEventListener('popstate', this.loadCurrentRoute);
-        await Promise.all([this.loadCases(), this.loadCurrentRoute(), this.loadTags()]);
+        window.addEventListener('keydown', this.handleGlobalKeydown);
+        await Promise.all([this.loadCases(), this.loadCurrentRoute(), this.loadLabels()]);
+    },
+    beforeUnmount() {
+        window.removeEventListener('keydown', this.handleGlobalKeydown);
+        this.clearAttachmentPreviews();
     },
     methods: {
         async api(url, options = {}) {
@@ -48,8 +65,8 @@ createApp({
             } catch (error) { this.error = error.message; }
             this.loading = false;
         },
-        async loadTags() {
-            try { this.knownTags = await this.api('/api/tags'); } catch (error) { this.error = error.message; }
+        async loadLabels() {
+            try { this.knownLabels = await this.api('/api/labels'); } catch (error) { this.error = error.message; }
         },
         async loadCurrentRoute() {
             const pathname = decodeURIComponent(window.location.pathname);
@@ -78,7 +95,7 @@ createApp({
 
                 if (match[2] === '-session-add' || match[3] === 'new') {
                     this.creatingSession = true;
-                    this.sessionForm = { session_date: new Date().toISOString().slice(0, 10), summary: '', action_plan: '', tags: [], tagInput: '', attachments: [] };
+                    this.sessionForm = { session_date: new Date().toISOString().slice(0, 10), summary: '', action_plan: '', tags: [], attachments: [] };
                 } else if (match[3]) {
                     this.activeSession = this.sessions.find((session) => session.id === match[3].trim()) || null;
 
@@ -90,6 +107,10 @@ createApp({
             finally { this.routeLoading = false; }
         },
         async navigate(path, replace = false) {
+            if (!path.endsWith('-session-add')) {
+                this.clearAttachmentPreviews();
+            }
+
             if (window.location.pathname !== path) {
                 if (replace) {
                     window.history.replaceState({}, '', path);
@@ -132,23 +153,115 @@ createApp({
                 this.saving = false;
             }
         },
-        newSession() { this.sessionForm = { session_date: new Date().toISOString().slice(0, 10), summary: '', action_plan: '', tags: [], tagInput: '', attachments: [] }; this.error = ''; this.showTagSuggestions = false; this.navigate(`/case/${encodeURIComponent(String(this.activeCase.id).trim())}-session-add`); },
-        editSession() { this.sessionForm = { ...this.activeSession, session_date: this.activeSession.session_date.slice(0, 10), summary: this.activeSession.summary || '', action_plan: this.activeSession.action_plan || '', tags: this.activeSession.tags || [], tagInput: '', attachments: [] }; this.dialog = 'editSession'; this.error = ''; },
-        addTag(value = this.sessionForm.tagInput) {
-            const tag = value.replace(/^#/, '').trim().replace(/\s+/g, '-');
-            if (!tag) return;
-            if (!this.sessionForm.tags.some((existing) => existing.toLowerCase() === tag.toLowerCase())) this.sessionForm.tags.push(tag);
-            this.sessionForm.tagInput = '';
-            this.showTagSuggestions = false;
+        newSession() { this.clearAttachmentPreviews(); this.sessionForm = { session_date: new Date().toISOString().slice(0, 10), summary: '', action_plan: '', tags: [], attachments: [] }; this.error = ''; this.navigate(`/case/${encodeURIComponent(String(this.activeCase.id).trim())}-session-add`); },
+        handleAttachmentChange(event) {
+            this.clearAttachmentPreviews();
+            this.sessionForm.attachments = Array.from(event.target.files || []);
+            this.attachmentPreviews = this.sessionForm.attachments.map((file) => ({
+                name: file.name,
+                url: URL.createObjectURL(file),
+            }));
         },
-        removeTag(tag) { this.sessionForm.tags = this.sessionForm.tags.filter((existing) => existing !== tag); },
-        handleTagKeydown(event) {
-            if (event.key === 'Enter' || event.key === ',') {
-                event.preventDefault();
-                if (this.filteredTags.length && this.sessionForm.tagInput.replace(/^#/, '').trim() === this.filteredTags[0]) this.addTag(this.filteredTags[0]);
-                else this.addTag();
-            } else if (event.key === 'Backspace' && !this.sessionForm.tagInput && this.sessionForm.tags.length) {
-                this.sessionForm.tags.pop();
+        clearAttachmentPreviews() {
+            this.attachmentPreviews.forEach((preview) => URL.revokeObjectURL(preview.url));
+            this.attachmentPreviews = [];
+        },
+        openAttachmentPreview(preview) {
+            this.activeAttachmentPreview = preview;
+            this.attachmentZoom = 1;
+        },
+        closeAttachmentPreview() {
+            this.activeAttachmentPreview = null;
+            this.attachmentZoom = 1;
+        },
+        zoomAttachment(event) {
+            const zoomStep = event.deltaY < 0 ? 0.15 : -0.15;
+            this.attachmentZoom = Math.min(4, Math.max(0.5, Math.round((this.attachmentZoom + zoomStep) * 100) / 100));
+        },
+        increaseAttachmentZoom() {
+            this.attachmentZoom = Math.min(4, Math.round((this.attachmentZoom + 0.25) * 100) / 100);
+        },
+        decreaseAttachmentZoom() {
+            this.attachmentZoom = Math.max(0.5, Math.round((this.attachmentZoom - 0.25) * 100) / 100);
+        },
+        handleGlobalKeydown(event) {
+            if (event.key === 'Escape' && this.activeAttachmentPreview) {
+                this.closeAttachmentPreview();
+            }
+        },
+        editSession() { this.sessionForm = { ...this.activeSession, session_date: this.activeSession.session_date.slice(0, 10), summary: this.activeSession.summary || '', action_plan: this.activeSession.action_plan || '', tags: this.activeSession.tags || [], attachments: [] }; this.dialog = 'editSession'; this.error = ''; },
+        labelStyle(name) {
+            const label = this.knownLabels.find((item) => item.name.toLowerCase() === name.toLowerCase());
+
+            return { backgroundColor: label?.color || '#64748b', color: '#fff' };
+        },
+        isLabelSelected(name) {
+            return this.sessionForm.tags.some((tag) => tag.toLowerCase() === name.toLowerCase());
+        },
+        toggleSessionLabel(name) {
+            const selectedIndex = this.sessionForm.tags.findIndex((tag) => tag.toLowerCase() === name.toLowerCase());
+
+            if (selectedIndex === -1) {
+                this.sessionForm.tags.push(name);
+            } else {
+                this.sessionForm.tags.splice(selectedIndex, 1);
+            }
+        },
+        openLabelManager() {
+            this.labelSearch = '';
+            this.labelEditorOpen = false;
+            this.labelError = '';
+            this.labelModalOpen = true;
+        },
+        closeLabelManager() {
+            this.labelModalOpen = false;
+            this.labelEditorOpen = false;
+            this.labelError = '';
+        },
+        startCreateLabel() {
+            this.labelEditingId = null;
+            this.labelForm = { name: '', color: this.labelPalette[0].value };
+            this.labelEditorOpen = true;
+            this.labelError = '';
+        },
+        startEditLabel(label) {
+            this.labelEditingId = label.id;
+            this.labelForm = { name: label.name, color: label.color };
+            this.labelEditorOpen = true;
+            this.labelError = '';
+        },
+        cancelLabelEdit() {
+            this.labelEditorOpen = false;
+            this.labelEditingId = null;
+            this.labelError = '';
+        },
+        async saveLabel() {
+            this.labelSaving = true;
+            this.labelError = '';
+
+            try {
+                const payload = { name: this.labelForm.name.trim(), color: this.labelForm.color };
+
+                if (this.labelEditingId) {
+                    const result = await this.api(`/api/labels/${encodeURIComponent(this.labelEditingId)}`, { method: 'PUT', body: JSON.stringify(payload) });
+                    this.knownLabels = this.knownLabels.map((label) => label.id === result.label.id ? result.label : label).sort((a, b) => a.name.localeCompare(b.name));
+                    this.sessionForm.tags = this.sessionForm.tags.map((tag) => tag.toLowerCase() === result.previous_name.toLowerCase() ? result.label.name : tag);
+                } else {
+                    const label = await this.api('/api/labels', { method: 'POST', body: JSON.stringify(payload) });
+                    this.knownLabels = [...this.knownLabels, label].sort((a, b) => a.name.localeCompare(b.name));
+
+                    if (!this.isLabelSelected(label.name)) {
+                        this.sessionForm.tags.push(label.name);
+                    }
+                }
+
+                this.labelEditorOpen = false;
+                this.labelEditingId = null;
+                this.labelSearch = '';
+            } catch (error) {
+                this.labelError = error.message;
+            } finally {
+                this.labelSaving = false;
             }
         },
         async saveCase() {
@@ -200,10 +313,11 @@ createApp({
                     await this.loadCases();
                     await this.loadCurrentRoute();
                 } else {
-                    const created = await this.api(`/api/cases/${this.activeCase.id}/sessions`, { method: 'POST', body });
+                    await this.api(`/api/cases/${this.activeCase.id}/sessions`, { method: 'POST', body });
                     await this.loadCases();
                     await this.navigate(`/case/${encodeURIComponent(String(this.activeCase.id).trim())}`);
                 }
+                this.clearAttachmentPreviews();
                 this.dialog = null;
             }
             catch (error) { this.error = error.message; } finally { this.saving = false; }
@@ -230,7 +344,7 @@ createApp({
           <div class="search"><span>⌕</span><input v-model="search" @input="loadCases" placeholder="Search cases…"></div>
           <nav class="case-nav">
             <button v-for="item in cases" :key="item.id" class="case-link" :class="{active: activeCase?.id === item.id}" @click="openCase(item)">
-              <span class="case-avatar">{{ item.nickname.slice(0,1).toUpperCase() }}</span><span class="case-link-copy"><span class="case-link-title">{{ item.nickname }}</span><span class="case-link-meta">{{ item.sessions_count }} sessions</span></span>
+              <span class="case-avatar">{{ item.nickname.slice(0,1).toUpperCase() }}</span><span class="case-link-copy"><span class="case-link-title">{{ item.nickname }}</span> <span class="case-link-meta">{{ item.sessions_count }} sessions</span></span>
             </button>
           </nav>
           <button class="new-case" @click="newCase">＋ &nbsp;New case</button>
@@ -251,17 +365,17 @@ createApp({
             <div class="page-head"><div><div class="eyebrow">{{ activeCase.nickname }}</div><h1 class="page-title">New session</h1><p class="page-subtitle">The session date is generated automatically and cannot be changed.</p></div><button class="button button-plain" @click="navigate('/case/' + activeCase.id)">← Back to case</button></div>
             <form class="session-editor" @submit.prevent="saveSession">
               <div class="field session-date-field"><label>Session date</label><input :value="formatDate(sessionForm.session_date)" disabled><small>Generated when this form is opened; the server records its current date.</small></div>
-              <div class="field full"><label>Labels</label><div class="labels-control"><span v-for="tag in sessionForm.tags" :key="tag" class="tag-chip">{{ tag }}<button type="button" aria-label="Remove label" @click="removeTag(tag)">×</button></span><input v-model="sessionForm.tagInput" ref="labelInput" placeholder="Type # to find or create a label" @focus="showTagSuggestions=true" @input="showTagSuggestions=true" @keydown="handleTagKeydown" @blur="showTagSuggestions=false"></div><div v-if="showTagSuggestions" class="label-suggestions"><button v-for="tag in filteredTags" :key="tag" type="button" @mousedown.prevent="addTag(tag)"># {{ tag }}</button><button v-if="sessionForm.tagInput.replace(/^#/, '').trim() && !availableTags.some((tag) => tag.toLowerCase() === sessionForm.tagInput.replace(/^#/, '').trim().toLowerCase())" type="button" class="create-label" @mousedown.prevent="addTag()">Create “{{ sessionForm.tagInput.replace(/^#/, '').trim() }}”</button><span v-if="!filteredTags.length && !sessionForm.tagInput.replace(/^#/, '').trim() && !availableTags.length" class="suggestion-empty">No labels yet. Type a name and press Enter to create one.</span></div><small>Press Enter to add a label. Start with # to browse existing labels.</small></div>
               <div class="field full"><label>Discussion and conclusions</label><textarea class="session-writing" v-model="sessionForm.summary" maxlength="12000" placeholder="Themes, observations, and conclusions…"></textarea><small>{{ (sessionForm.summary || '').length }}/12000</small></div>
               <div class="field full"><label>Action plan</label><textarea class="session-writing" v-model="sessionForm.action_plan" maxlength="5000" placeholder="Actions to take or topics to revisit…"></textarea><small>{{ (sessionForm.action_plan || '').length }}/5000</small></div>
-              <div class="field full"><label>Attachments</label><input type="file" accept="image/*" multiple @change="sessionForm.attachments=Array.from($event.target.files)"><small>Add up to 10 images, each up to 10 MB.</small><div v-if="sessionForm.attachments?.length" class="selected-files"><span v-for="file in sessionForm.attachments" :key="file.name + file.size">{{ file.name }}</span></div></div>
+              <div class="field full"><label>Attachments</label><input type="file" accept="image/*" multiple @change="handleAttachmentChange"><small>Add up to 10 images, each up to 10 MB.</small><div v-if="attachmentPreviews.length" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px"><figure v-for="preview in attachmentPreviews" :key="preview.url" style="width:116px;margin:0"><button type="button" @click="openAttachmentPreview(preview)" :aria-label="'Open full preview of ' + preview.name" style="display:block;width:100%;padding:0;border:0;background:transparent;color:inherit;text-align:left"><img :src="preview.url" :alt="preview.name" style="display:block;width:116px;height:84px;object-fit:cover;border:1px solid #e3e8e3;border-radius:8px"><figcaption style="margin-top:4px;overflow:hidden;color:#9aa39d;font-size:9px;text-overflow:ellipsis;white-space:nowrap">{{ preview.name }}</figcaption></button></figure></div></div>
+              <div class="field full"><label>Labels</label><div class="label-selection"><span v-if="!sessionForm.tags.length" class="label-empty">No labels selected</span><span v-for="tag in sessionForm.tags" :key="tag" class="label-chip" :style="labelStyle(tag)">{{ tag }}</span><button type="button" class="button button-soft" @click="openLabelManager">Manage labels</button></div><small>Choose labels for this session or manage their names and colors.</small></div>
               <div v-if="error" class="error">{{ error }}</div><div class="modal-actions"><button type="button" class="button button-plain" @click="navigate('/case/' + activeCase.id)">Cancel</button><button class="button button-primary" :disabled="saving">{{ saving ? 'Saving…' : 'Save session' }}</button></div>
             </form>
           </section>
           <section v-else-if="activeSession" class="content">
             <div class="page-head"><div><div class="eyebrow">{{ activeCase.nickname }}</div><h1 class="page-title">Session</h1><p class="page-subtitle">{{ formatDate(activeSession.session_date) }} <span>· {{ activeSession.id }}</span></p></div><div class="page-actions"><button class="button button-soft" @click="editSession">Edit session</button><button class="button button-danger" @click="dialog='deleteSession'; error=''">Delete session</button><button class="button button-plain" @click="navigate('/case/' + activeCase.id)">← Back to case</button></div></div>
             <div class="detail-grid session-detail-grid"><article class="detail-card"><div class="section-title">Discussion and conclusions</div><div class="preview-copy">{{ activeSession.summary || 'No notes added.' }}</div></article><article class="detail-card"><div class="section-title">Action plan</div><div class="preview-copy">{{ activeSession.action_plan || 'No actions added.' }}</div></article></div>
-            <div v-if="activeSession.tags?.length" class="tag-list"><span v-for="tag in activeSession.tags" :key="tag" class="tag">#{{ tag }}</span></div>
+            <div v-if="activeSession.tags?.length" class="tag-list"><span v-for="tag in activeSession.tags" :key="tag" class="tag" :style="labelStyle(tag)">#{{ tag }}</span></div>
             <section class="session-attachments" v-if="activeSession.attachments?.length"><div class="section-head"><div class="section-title">Attachments</div></div><div class="attachment-grid"><a v-for="file in activeSession.attachments" :key="file.id" class="attachment-card" :href="'/api/session-attachments/' + file.id" target="_blank"><img :src="'/api/session-attachments/' + file.id" :alt="file.name"><span>{{ file.name }}</span></a></div></section>
           </section>
           <section v-else class="content">
@@ -270,7 +384,7 @@ createApp({
             <div class="metrics"><div class="metric"><div class="metric-label">Sessions</div><div class="metric-value">{{ sessions.length }}</div></div><div class="metric"><div class="metric-label">Latest activity</div><div class="metric-value" style="font-size:14px">{{ timeline[0] ? formatDate(timeline[0].date) : '—' }}</div></div></div>
             <div class="section-head"><div><div class="section-title">Sessions</div><div class="section-note" style="margin-top:4px">Sessions, labels, and dates</div></div><button class="button button-soft" @click="newSession">＋ Add session</button></div>
             <div class="filters"><div class="filter-search"><input v-model="tagFilter" placeholder="⌕ Filter by label, e.g. #dream"></div><label>From <input v-model="fromDate" type="date"></label><label>To <input v-model="toDate" type="date"></label></div>
-            <div v-if="timeline.length" class="timeline"><div v-for="item in timeline" :key="item.id" class="timeline-item"><span class="timeline-dot"></span><article class="timeline-card" @click="openSession(item)"><div class="timeline-header"><div class="timeline-kind"><span class="kind-pill">Session</span><span>Meeting</span></div><span class="timeline-date">{{ formatDate(item.date) }}</span></div><p class="timeline-text">{{ item.summary || 'No session notes added yet.' }}</p><div v-if="item.tags?.length" class="tag-list"><span v-for="tag in item.tags" :key="tag" class="tag">#{{ tag }}</span></div><span v-if="item.attachments?.length" class="attachment-link">▧ &nbsp;{{ item.attachments.length }} attachments</span></article></div></div>
+            <div v-if="timeline.length" class="timeline"><div v-for="item in timeline" :key="item.id" class="timeline-item"><span class="timeline-dot"></span><article class="timeline-card" @click="openSession(item)"><div class="timeline-header"><div class="timeline-kind"><span class="kind-pill">Session</span><span>Meeting</span></div><span class="timeline-date">{{ formatDate(item.date) }}</span></div><p class="timeline-text">{{ item.summary || 'No session notes added yet.' }}</p><div v-if="item.tags?.length" class="tag-list"><span v-for="tag in item.tags" :key="tag" class="tag" :style="labelStyle(tag)">#{{ tag }}</span></div><span v-if="item.attachments?.length" class="attachment-link">▧ &nbsp;{{ item.attachments.length }} attachments</span></article></div></div>
             <div v-else class="empty-timeline">No sessions match these filters.</div>
             <section class="danger-zone case-danger-zone"><div class="danger-title">Danger zone</div><p>Deleting this case permanently removes all its sessions and attachments.</p><div class="field"><label>Type <strong>{{ activeCase.nickname }}</strong> to confirm deletion</label><input v-model="deleteCaseConfirmation" autocomplete="off" :placeholder="activeCase.nickname"></div><button type="button" class="button button-danger" :disabled="deleteCaseConfirmation !== activeCase.nickname || saving" @click="deleteCase">Delete case</button><div v-if="deleteCaseError" class="error">{{ deleteCaseError }}</div></section>
           </section>
@@ -278,10 +392,12 @@ createApp({
       </div>
       <div v-if="dialog" class="modal-backdrop" @click.self="dialog=null"><section class="modal"><h2>{{ dialog==='case'?'New case':dialog==='session'?'Session notes':dialog==='editSession'?'Edit session':dialog==='deleteSession'?'Delete session?':'New entry' }}</h2><p v-if="dialog==='case'" class="modal-desc">Keep identifying details to a minimum and use a coded name.</p>
         <form v-if="dialog==='case'" @submit.prevent="saveCase"><div class="form-grid"><div class="field"><label>Coded name *</label><input v-model="caseForm.nickname" required maxlength="80" placeholder="For example, Nickname"></div><div class="field"><label>Gender</label><select v-model="caseForm.gender"><option value="">Unspecified</option><option>Female</option><option>Male</option><option>Other</option></select></div><div class="field"><label>Year of birth</label><input v-model="caseForm.birth_year" type="number" min="1900" :max="new Date().getFullYear()" placeholder="Optional"></div><div class="field full"><label>Short introduction</label><textarea v-model="caseForm.intro" maxlength="500" placeholder="Work context only; avoid unnecessary personal details"></textarea><small>{{ (caseForm.intro || '').length }}/500</small></div></div><div v-if="error" class="error">{{ error }}</div><div class="modal-actions"><button type="button" class="button button-plain" @click="dialog=null">Cancel</button><button class="button button-primary" :disabled="saving">Create case</button></div></form>
-        <form v-else-if="dialog==='session' || dialog==='editSession'" @submit.prevent="saveSession"><div class="form-grid"><div class="field"><label>Session date *</label><input v-model="sessionForm.session_date" type="date" required></div><div class="field"><label>Tags</label><input v-model="sessionForm.tagsText" placeholder="anxiety, relationships"><small>Separate tags with commas</small></div><div class="field full"><label>Discussion and conclusions</label><textarea v-model="sessionForm.summary" maxlength="12000" placeholder="Key themes and observations…"></textarea><small>{{ (sessionForm.summary || '').length }}/12000</small></div><div class="field full"><label>Action plan</label><textarea v-model="sessionForm.action_plan" maxlength="5000" placeholder="Actions to take or topics to revisit…"></textarea></div></div><div v-if="error" class="error">{{ error }}</div><div class="modal-actions"><button type="button" class="button button-plain" @click="dialog=null">Cancel</button><button class="button button-primary" :disabled="saving">{{ dialog==='editSession'?'Save changes':'Save session' }}</button></div></form>
+        <form v-else-if="dialog==='session' || dialog==='editSession'" @submit.prevent="saveSession"><div class="form-grid"><div class="field"><label>Session date *</label><input v-model="sessionForm.session_date" type="date" required></div><div class="field"><label>Labels</label><div class="label-selection"><span v-if="!sessionForm.tags.length" class="label-empty">No labels selected</span><span v-for="tag in sessionForm.tags" :key="tag" class="label-chip" :style="labelStyle(tag)">{{ tag }}</span><button type="button" class="button button-soft" @click="openLabelManager">Manage labels</button></div></div><div class="field full"><label>Discussion and conclusions</label><textarea v-model="sessionForm.summary" maxlength="12000" placeholder="Key themes and observations…"></textarea><small>{{ (sessionForm.summary || '').length }}/12000</small></div><div class="field full"><label>Action plan</label><textarea v-model="sessionForm.action_plan" maxlength="5000" placeholder="Actions to take or topics to revisit…"></textarea></div></div><div v-if="error" class="error">{{ error }}</div><div class="modal-actions"><button type="button" class="button button-plain" @click="dialog=null">Cancel</button><button class="button button-primary" :disabled="saving">{{ dialog==='editSession'?'Save changes':'Save session' }}</button></div></form>
         <form v-else-if="dialog==='deleteSession'" @submit.prevent="deleteSession"><p>This permanently deletes the session. Notes linked to it will remain in the case as standalone entries.</p><div v-if="error" class="error">{{ error }}</div><div class="modal-actions"><button type="button" class="button button-plain" @click="dialog=null">Cancel</button><button class="button button-danger" :disabled="saving">Delete session</button></div></form>
         <form v-else @submit.prevent="saveEntry"><div class="form-grid"><div class="field"><label>Entry type *</label><select v-model="entryForm.type"><option value="dream">Dream</option><option value="drawing">Drawing</option><option value="note">Note</option></select></div><div class="field"><label>Date</label><input v-model="entryForm.occurred_at" type="date"></div><div class="field full"><label>Title *</label><input v-model="entryForm.title" required maxlength="160" placeholder="A short title"></div><div class="field full"><label>Description</label><textarea v-model="entryForm.content" maxlength="12000" placeholder="Add context or observations…"></textarea></div><div class="field"><label>Tags</label><input v-model="entryForm.tagsText" placeholder="dream, water"></div><div class="field"><label>Link to a session</label><select v-model="entryForm.therapy_session_id"><option value="">Standalone entry</option><option v-for="session in sessions" :key="session.id" :value="session.id">{{ formatDate(session.session_date) }}</option></select></div><div class="field full"><label>Image</label><input type="file" accept="image/*" @change="entryForm.attachment=$event.target.files[0]"><small>JPG, PNG, or another image, up to 10 MB.</small></div></div><div v-if="error" class="error">{{ error }}</div><div class="modal-actions"><button type="button" class="button button-plain" @click="dialog=null">Cancel</button><button class="button button-primary" :disabled="saving">Save entry</button></div></form>
       </section></div>
+      <div v-if="labelModalOpen" class="modal-backdrop label-manager-backdrop" @click.self="closeLabelManager"><section class="label-manager-modal" role="dialog" aria-modal="true" aria-labelledby="label-manager-title"><header><h2 id="label-manager-title">{{ labelEditorOpen ? (labelEditingId ? 'Edit label' : 'Create a new label') : 'Labels' }}</h2><button type="button" class="button button-plain label-manager-close" aria-label="Close labels" @click="closeLabelManager">×</button></header><template v-if="!labelEditorOpen"><input v-model="labelSearch" class="label-manager-search" type="search" placeholder="Search labels…"><h3>Labels</h3><div class="label-manager-list"><div v-for="label in filteredLabels" :key="label.id" class="label-manager-row"><button type="button" class="label-toggle" :aria-pressed="isLabelSelected(label.name)" @click="toggleSessionLabel(label.name)"><span class="label-color-block" :style="labelStyle(label.name)">{{ label.name }}</span><span class="label-check">{{ isLabelSelected(label.name) ? '✓' : '' }}</span></button><button type="button" class="label-edit-button" :aria-label="'Edit ' + label.name" @click="startEditLabel(label)">✎</button></div><p v-if="!filteredLabels.length" class="label-empty">{{ knownLabels.length ? 'No labels match your search.' : 'No labels yet.' }}</p></div><button type="button" class="label-create-button" @click="startCreateLabel">Create a new label</button></template><form v-else class="label-editor-form" @submit.prevent="saveLabel"><label for="label-name">Name</label><input id="label-name" v-model="labelForm.name" maxlength="40" required placeholder="Label name"><label>Color</label><div class="label-color-palette"><button v-for="color in labelPalette" :key="color.value" type="button" class="label-color-option" :class="{selected: labelForm.color === color.value}" :style="{backgroundColor: color.value}" :aria-label="color.name" :title="color.name" @click="labelForm.color = color.value"><span v-if="labelForm.color === color.value">✓</span></button></div><div class="label-preview-sample" :style="{backgroundColor: labelForm.color}">{{ labelForm.name.trim() || 'New label' }}</div><div v-if="labelError" class="error">{{ labelError }}</div><div class="modal-actions"><button type="button" class="button button-plain" @click="cancelLabelEdit">Cancel</button><button class="button button-primary" :disabled="labelSaving">{{ labelSaving ? 'Saving…' : 'Save label' }}</button></div></form></section></div>
       <div v-if="preview" class="modal-backdrop" @click.self="preview=null"><section class="modal"><div class="timeline-header"><div><span class="kind-pill" :class="{warm:preview.kind==='entry'}">{{ preview.kind==='session'?'Session':labelType(preview.type) }}</span><h2 style="margin-top:10px">{{ preview.kind==='session'?'Meeting':preview.title }}</h2></div><button class="button button-plain" @click="preview=null">Close ✕</button></div><p class="modal-desc">{{ formatDate(preview.date) }}</p><div v-if="preview.kind==='session'"><div class="section-title">Discussion</div><div class="preview-copy">{{ preview.summary || 'No notes.' }}</div><div v-if="preview.action_plan" class="section-title" style="margin-top:18px">Action plan</div><div v-if="preview.action_plan" class="preview-copy">{{ preview.action_plan }}</div></div><div v-else><div class="preview-copy">{{ preview.content || 'No description added.' }}</div><div v-if="preview.tags?.length" class="tag-list"><span v-for="tag in preview.tags" :key="tag" class="tag">#{{ tag }}</span></div><img v-if="preview.attachment_path" class="preview-image" :src="'/api/entries/' + preview.id + '/attachment'" :alt="preview.attachment_name"></div><div v-if="preview.kind==='session' && preview.tags?.length" class="tag-list"><span v-for="tag in preview.tags" :key="tag" class="tag">#{{ tag }}</span></div></section></div>
+      <div v-if="activeAttachmentPreview" class="modal-backdrop attachment-preview-backdrop" @click.self="closeAttachmentPreview"><section class="attachment-preview-modal" role="dialog" aria-modal="true" :aria-label="activeAttachmentPreview.name"><header><span class="attachment-preview-name">{{ activeAttachmentPreview.name }}</span><div class="attachment-preview-controls"><button type="button" class="attachment-zoom-button" aria-label="Zoom out" title="Zoom out" :disabled="attachmentZoom <= 0.5" @click="decreaseAttachmentZoom">−</button><span class="attachment-zoom-level">{{ Math.round(attachmentZoom * 100) }}%</span><button type="button" class="attachment-zoom-button" aria-label="Zoom in" title="Zoom in" :disabled="attachmentZoom >= 4" @click="increaseAttachmentZoom">+</button><button type="button" class="button button-plain attachment-preview-close" aria-label="Close preview" title="Close" @click="closeAttachmentPreview">×</button></div></header><div class="attachment-image-viewport" @wheel.prevent.stop="zoomAttachment"><img class="attachment-preview-image" :src="activeAttachmentPreview.url" :alt="activeAttachmentPreview.name" :style="{width: (attachmentZoom * 100) + '%', height: (attachmentZoom * 100) + '%'}" draggable="false"></div></section></div>
     `,
 }).mount('#app');
