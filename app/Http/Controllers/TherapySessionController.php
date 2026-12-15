@@ -26,7 +26,7 @@ class TherapySessionController extends Controller
         $attachments = $data['attachments'] ?? [];
         unset($data['attachments']);
         $data['tags'] = array_values(array_unique(array_filter($data['tags'] ?? [], fn (?string $tag): bool => $tag !== null && $tag !== '')));
-        $session = $clientCase->sessions()->create(['id' => Str::random(10), 'session_date' => now()->toDateString(), ...$data]);
+        $session = $clientCase->sessions()->create(['id' => Str::random(10), 'session_date' => now(), ...$data]);
         $this->storeAttachments($session, $attachments);
 
         return response()->json($session->load('attachments'), 201);

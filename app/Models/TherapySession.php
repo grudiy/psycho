@@ -19,9 +19,14 @@ class TherapySession extends Model
 
     protected $keyType = 'string';
 
+    public function getIdAttribute(string $value): string
+    {
+        return trim($value);
+    }
+
     protected function casts(): array
     {
-        return ['session_date' => 'date', 'tags' => 'array'];
+        return ['session_date' => 'datetime', 'tags' => 'array'];
     }
 
     public function clientCase(): BelongsTo

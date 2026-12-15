@@ -15,7 +15,9 @@ class ClientCaseController extends Controller
     {
         $cases = ClientCase::query()
             ->withCount('sessions')
-            ->when($request->filled('search'), fn ($query) => $query->where('nickname', 'like', '%'.$request->string('search').'%'))
+            ->withMax('sessions', 'session_date')
+            ->when($request->filled('search'), fn ($query) => $query->whereRaw('LOWER(nickname) LIKE ?', ['%'.mb_strtolower((string) $request->input('search')).'%']))
+            ->orderByRaw('sessions_max_session_date DESC NULLS LAST')
             ->latest('updated_at')
             ->get();
 
