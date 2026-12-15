@@ -44,3 +44,7 @@
 @media(max-width:850px){.content{font-size:15px}}
 @media(max-width:650px){.page-title{font-size:26px}.page-subtitle,.profile{font-size:12px}.metric-label{font-size:10px}.metric-value{font-size:18px}.banner-title h1,.case-name-input{font-size:21px}.sidebar-foot{font-size:10px}}
 .label-manager-modal h2{font-size:20px}
+
+.brand-home{width:100%;border:0;background:transparent;color:inherit;text-align:left;text-decoration:none;cursor:pointer}.brand-home:hover .brand-mark{background:#d5e5d8}.brand-home:hover .brand-name{color:#274b3b}
+
+.brand-mark{width:44px;height:44px;overflow:visible;background:transparent}.brand-logo{display:block;width:44px;height:44px;object-fit:contain}

@@ -408,7 +408,7 @@ createApp({
     template: `
       <div class="shell">
         <aside class="sidebar">
-          <div class="brand"><div class="brand-mark">Q</div><div><div class="brand-name">Quiet Room</div><div class="brand-sub">practice workspace</div></div></div>
+          <a class="brand brand-home" href="/" aria-label="Quiet Room — home" @click.prevent="goHome"><div class="brand-mark"><img class="brand-logo" src="/images/quiet-room-flower-logo.svg" alt=""></div><div><div class="brand-name">Quiet Room</div><div class="brand-sub">practice workspace</div></div></a>
           <div class="sidebar-label">Your cases <span style="float:right">{{ cases.length }}</span></div>
           <div class="search"><span>⌕</span><input v-model="search" @input="loadCases" placeholder="Search cases…"></div>
           <nav class="case-nav">
