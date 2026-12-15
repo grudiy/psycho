@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: psycho
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: psycho
+      POSTGRES_USER: psychouser
+      POSTGRES_PASSWORD: dbpassword
+    ports:
+      - "5433:5432"
+    volumes:
+      - psycho_pgdata:/var/lib/postgresql/data
+
+volumes:
+  psycho_pgdata:
